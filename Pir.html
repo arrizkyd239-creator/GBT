@@ -1,0 +1,324 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RETROLENS Gesture FX</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;background:#080b16;color:white;
+  font-family:Arial;text-align:center;padding:15px
+}
+h1{font-size:25px}
+.stage{
+  position:relative;width:100%;max-width:900px;
+  aspect-ratio:16/9;margin:auto;
+  overflow:hidden;border-radius:15px;background:#111
+}
+video,canvas{
+  position:absolute;inset:0;width:100%;height:100%;
+  object-fit:cover;transform:scaleX(-1)
+}
+canvas{pointer-events:none}
+button{
+  padding:13px 22px;margin:10px;
+  border:0;border-radius:10px;
+  background:#6655ff;color:white;font-weight:bold
+}
+#status{padding:10px}
+</style>
+</head>
+
+<body>
+
+
+<div class="stage">
+  <video id="video" autoplay muted playsinline></video>
+  <canvas id="fx"></canvas>
+</div>
+
+<button onclick="start()">MULAI KAMERA</button>
+<button onclick="stop()">STOP</button>
+
+<div id="status">Menunggu kamera...</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+const video=document.getElementById("video");
+const canvas=document.getElementById("fx");
+const ctx=canvas.getContext("2d");
+const status=document.getElementById("status");
+
+let camera,hands,running=false;
+let effect="";
+let lastGesture=0;
+let particles=[];
+let lightning=[];
+let lastFrame=0;
+
+function resize(){
+  canvas.width=canvas.clientWidth*devicePixelRatio;
+  canvas.height=canvas.clientHeight*devicePixelRatio;
+  ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+}
+new ResizeObserver(resize).observe(canvas);
+
+function fingerUp(lm,tip,pip){
+  return lm[tip].y < lm[pip].y;
+}
+
+function thumbDown(lm){
+  return lm[4].y > lm[3].y+0.025;
+}
+
+function metal(lm){
+  return fingerUp(lm,8,6) &&
+         !fingerUp(lm,12,10) &&
+         !fingerUp(lm,16,14) &&
+         fingerUp(lm,20,18);
+}
+
+function peace(lm){
+  return fingerUp(lm,8,6) &&
+         fingerUp(lm,12,10) &&
+         !fingerUp(lm,16,14) &&
+         !fingerUp(lm,20,18);
+}
+
+function onResults(results){
+  if(!running)return;
+
+  const handsFound=results.multiHandLandmarks||[];
+
+  if(handsFound.length===0)return;
+
+  const lm=handsFound;
+
+  // EFEK 1: DUA JEMPOL KE BAWAH = HUJAN + PETIR
+  if(lm.length===2 && lm.every(thumbDown)){
+    activate("rain");
+  }
+
+  // EFEK 2: GESTURE METAL
+  else if(lm.some(metal)){
+    activate("laser");
+  }
+
+  // EFEK 3: DUA TANGAN GESTURE PEACE
+  else if(lm.length===2 && lm.every(peace)){
+    activate("love");
+  }
+}
+
+function activate(name){
+  if(effect!==name){
+    effect=name;
+    particles=[];
+    lightning=[];
+  }
+  lastGesture=performance.now();
+
+  const names={
+    rain:"HUJAN + PETIR MAX ⚡",
+    love:"HUJAN CINTA MAX 💗",
+    laser:"DISKO LASER MAX 🌈"
+  };
+
+  status.textContent=names[name];
+}
+
+function rand(min,max){
+  return Math.random()*(max-min)+min;
+}
+
+// HUJAN
+function drawRain(w,h){
+  ctx.fillStyle="rgba(10,20,35,.16)";
+  ctx.fillRect(0,0,w,h);
+
+  for(let i=0;i<170;i++){
+    const x=rand(0,w);
+    const y=(performance.now()*.7+i*37)%(h+100)-50;
+
+    ctx.strokeStyle="rgba(160,210,255,.8)";
+    ctx.lineWidth=rand(1,2);
+    ctx.beginPath();
+    ctx.moveTo(x,y);
+    ctx.lineTo(x-8,y+25);
+    ctx.stroke();
+  }
+
+  // kilat
+  if(Math.random()<0.045){
+    let x=rand(w*.15,w*.85);
+    let y=0;
+    const points=[[x,y]];
+
+    for(let i=0;i<9;i++){
+      x+=rand(-45,45);
+      y+=h/9;
+      points.push([x,y]);
+    }
+
+    lightning=points;
+  }
+
+  if(lightning.length){
+    ctx.save();
+    ctx.strokeStyle="#ffffff";
+    ctx.shadowColor="#a9dfff";
+    ctx.shadowBlur=35;
+    ctx.lineWidth=5;
+    ctx.beginPath();
+    lightning.forEach((p,i)=>{
+      if(i===0)ctx.moveTo(...p);
+      else ctx.lineTo(...p);
+    });
+    ctx.stroke();
+    ctx.restore();
+
+    lightning=[];
+  }
+
+  // Kilatan petir layar
+  if(Math.random()<.012){
+    ctx.fillStyle="rgba(220,240,255,.65)";
+    ctx.fillRect(0,0,w,h);
+  }
+}
+
+// HUJAN CINTA
+function drawLove(w,h){
+  if(Math.random()<.25){
+    particles.push({
+      x:rand(0,w),y:-20,
+      speed:rand(1,4),
+      size:rand(12,30)
+    });
+  }
+
+  for(let i=particles.length-1;i>=0;i--){
+    let p=particles[i];
+    p.y+=p.speed;
+
+    ctx.font=p.size+"px Arial";
+    ctx.fillText("💗",p.x,p.y);
+
+    if(p.y>h+30)particles.splice(i,1);
+  }
+
+  ctx.fillStyle="rgba(255,70,160,.07)";
+  ctx.fillRect(0,0,w,h);
+}
+
+// LASER
+function drawLaser(w,h){
+  ctx.fillStyle="rgba(0,0,0,.12)";
+  ctx.fillRect(0,0,w,h);
+
+  for(let i=0;i<24;i++){
+    const hue=(performance.now()/8+i*22)%360;
+    const x=rand(0,w);
+    const y=rand(0,h);
+
+    ctx.strokeStyle=`hsl(${hue},100%,65%)`;
+    ctx.shadowColor=ctx.strokeStyle;
+    ctx.shadowBlur=18;
+    ctx.lineWidth=rand(2,5);
+
+    ctx.beginPath();
+    ctx.moveTo(x,y);
+    ctx.lineTo(rand(0,w),rand(0,h));
+    ctx.stroke();
+  }
+  ctx.shadowBlur=0;
+}
+
+// LOOP EFEK
+function animate(){
+  if(!running)return;
+
+  const w=canvas.clientWidth;
+  const h=canvas.clientHeight;
+  const now=performance.now();
+
+  ctx.clearRect(0,0,w,h);
+
+  // EFEK TETAP AKTIF 8 DETIK SETELAH GESTUR HILANG
+  if(effect && now-lastGesture<8000){
+    if(effect==="rain")drawRain(w,h);
+    if(effect==="love")drawLove(w,h);
+    if(effect==="laser")drawLaser(w,h);
+
+    status.textContent=
+      effect.toUpperCase()+" | "+
+      ((8000-(now-lastGesture))/1000).toFixed(1)+" detik";
+  }
+  else if(effect){
+    effect="";
+    particles=[];
+    status.textContent="Efek selesai. Tunjukkan gesture lagi.";
+  }
+
+  requestAnimationFrame(animate);
+}
+
+async function start(){
+  try{
+    running=true;
+
+    hands=new Hands({
+      locateFile:f=>
+        `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`
+    });
+
+    hands.setOptions({
+      maxNumHands:2,
+      modelComplexity:1,
+      minDetectionConfidence:.65,
+      minTrackingConfidence:.6
+    });
+
+    hands.onResults(onResults);
+
+    camera=new Camera(video,{
+      onFrame:async()=>{
+        if(running)await hands.send({image:video});
+      },
+      width:1280,
+      height:720
+    });
+
+    await camera.start();
+    resize();
+    animate();
+
+    status.textContent="Kamera aktif!";
+  }catch(e){
+    running=false;
+    status.textContent="Gagal membuka kamera: "+e.message;
+  }
+}
+
+function stop(){
+  running=false;
+  if(camera)camera.stop();
+
+  if(video.srcObject){
+    video.srcObject.getTracks().forEach(t=>t.stop());
+  }
+
+  effect="";
+  particles=[];
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  status.textContent="Kamera berhenti.";
+}
+</script>
+
+</body>
+</html>
